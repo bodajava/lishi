@@ -149,6 +149,29 @@ main{position:relative;z-index:2}
 footer{position:relative;z-index:2;background:var(--tile);color:#86868b;font-size:12px;letter-spacing:-.01em}
 footer .in{max-width:1024px;margin:0 auto;padding:22px var(--pad) 30px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line)}
 
+/* ---------- entry screen + music ---------- */
+#gate{position:fixed;inset:0;z-index:60;display:grid;place-items:center;text-align:center;padding:var(--pad);cursor:pointer;
+  background:radial-gradient(60% 50% at 50% 100%,#fbe3ec,transparent 70%),radial-gradient(50% 45% at 85% 15%,#ece6fd,transparent 70%),var(--bg);
+  transition:opacity .9s ease,visibility .9s}
+#gate.gone{opacity:0;visibility:hidden}
+#gate .g-k{font-size:clamp(17px,2vw,21px);font-weight:600;color:var(--rose-ink);margin:0 0 8px}
+#gate h2{font-size:clamp(44px,8vw,80px);font-weight:700;letter-spacing:-.045em;line-height:1;margin:0 0 28px}
+#gate .g-s{font-size:13px;color:#86868b;margin-top:18px}
+.fade{animation-play-state:paused}
+body.started .fade{animation-play-state:running}
+#music{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:45;
+  width:48px;height:48px;border-radius:50%;border:0;cursor:pointer;display:none;place-items:center;
+  background:rgba(255,255,255,.78);backdrop-filter:blur(20px) saturate(180%);-webkit-backdrop-filter:blur(20px) saturate(180%);
+  box-shadow:0 2px 8px rgba(0,0,0,.08),0 10px 30px rgba(0,0,0,.08);transition:transform .2s}
+#music:active{transform:scale(.94)}
+#music.show{display:grid}
+#music .bars{display:flex;gap:3px;align-items:flex-end;height:16px}
+#music .bars i{width:3px;height:100%;border-radius:2px;background:var(--rose-ink);transform-origin:bottom;animation:eq 1s ease-in-out infinite}
+#music .bars i:nth-child(2){animation-delay:-.3s}#music .bars i:nth-child(3){animation-delay:-.6s}#music .bars i:nth-child(4){animation-delay:-.15s}
+#music.paused .bars i{animation:none;transform:scaleY(.25)}
+@keyframes eq{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
+#yt{position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none;border:0}
+
 @media (prefers-reduced-motion:reduce){
   *{animation:none!important;transition:none!important}
   .fade,.reveal{opacity:1;transform:none}
@@ -157,6 +180,15 @@ footer .in{max-width:1024px;margin:0 auto;padding:22px var(--pad) 30px;display:f
 </head>
 <body>
 
+<div id="gate" role="button" tabindex="0" aria-label="Open">
+  <div>
+    <p class="g-k">Hi, Lishi</p>
+    <h2>Something made for you.</h2>
+    <button class="pill blue" id="enter">Open</button>
+    <p class="g-s" id="gateSound">Turn your sound on.</p>
+  </div>
+</div>
+<button id="music" aria-label="Pause music"><span class="bars"><i></i><i></i><i></i><i></i></span></button>
 <canvas id="petals" aria-hidden="true"></canvas>
 
 <nav id="nav">
@@ -316,7 +348,13 @@ const CONFIG = {
   yesLabel: "Always",
   noLines: ["No", "Are you sure?", "Think again", "Nice try", "Not an option", "Just press Always"],
   yesTitle: "Always it is.",
-  yesMessage: "Thank you for being you, Lishi."
+  yesMessage: "Thank you for being you, Lishi.",
+
+  // ===== الأغنية =====
+  // حط هنا الـ ID بتاع فيديو يوتيوب (الجزء اللي بعد v= في اللينك)، مثلاً لو اللينك
+  // https://www.youtube.com/watch?v=AbC123xyz يبقى youtubeId: "AbC123xyz"
+  // ولو عندك ملف mp3: حطه جنب index.html واكتب اسمه في file، مثلاً file: "song.mp3"
+  music: { youtubeId: "", file: "", startAt: 0 }
 };
 /* ========================================================= */
 
@@ -500,10 +538,47 @@ $('#close').addEventListener('click', () => { const y=$('#yay'); y.classList.rem
 
 /* ---------- loop & sizing ---------- */
 function onResize(){ sizePetals(); const oldW=W; sizeHero();
-  if(Math.abs(W-oldW)>40 || !lilies.length) initGarden();
+  if(started && (Math.abs(W-oldW)>40 || !lilies.length)) initGarden();
   else lilies.forEach(l=>{ const d=H+10-l.by; l.by+=d; l.cy+=d; l.ty+=d; }); }
 let rt; addEventListener('resize', ()=>{ clearTimeout(rt); rt=setTimeout(onResize,150); });
-sizeHero(); sizePetals(); initGarden();
+/* ---------- entry + music ---------- */
+let started=false, playing=false, audio=null, ytFrame=null;
+const M = CONFIG.music || {}, hasMusic = !!(M.youtubeId || M.file);
+const musicBtn = $('#music');
+if(!hasMusic) $('#gateSound').remove();
+function ytCmd(func){ if(ytFrame && ytFrame.contentWindow) ytFrame.contentWindow.postMessage(JSON.stringify({event:'command',func,args:[]}),'*'); }
+function startMusic(){
+  if(M.file){
+    audio = new Audio(M.file); audio.loop = true; audio.volume = .7;
+    if(M.startAt) audio.currentTime = M.startAt;
+    audio.play().catch(()=>{ musicBtn.classList.add('paused'); playing=false; });
+  } else if(M.youtubeId){
+    const id = encodeURIComponent(M.youtubeId);
+    ytFrame = document.createElement('iframe'); ytFrame.id='yt'; ytFrame.title='music';
+    ytFrame.allow = 'autoplay; encrypted-media';
+    ytFrame.src = `https://www.youtube.com/embed/${id}?autoplay=1&loop=1&playlist=${id}&controls=0&playsinline=1&enablejsapi=1&start=${M.startAt|0}`;
+    document.body.appendChild(ytFrame);
+  }
+  playing = true; musicBtn.classList.add('show');
+}
+musicBtn.addEventListener('click', () => {
+  playing = !playing;
+  musicBtn.classList.toggle('paused', !playing);
+  musicBtn.setAttribute('aria-label', playing ? 'Pause music' : 'Play music');
+  if(audio) playing ? audio.play() : audio.pause();
+  else ytCmd(playing ? 'playVideo' : 'pauseVideo');
+});
+function enter(){
+  if(started) return; started = true;
+  if(hasMusic) startMusic();
+  $('#gate').classList.add('gone');
+  document.body.classList.add('started');
+  initGarden();
+}
+$('#gate').addEventListener('click', enter);
+$('#gate').addEventListener('keydown', e => { if(e.key==='Enter'||e.key===' '){ e.preventDefault(); enter(); } });
+
+sizeHero(); sizePetals();
 function loop(now){ if(heroVisible) heroFrame(now); petalFrame(now); requestAnimationFrame(loop); }
 requestAnimationFrame(loop);
 </script>
